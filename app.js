@@ -18,6 +18,27 @@
     let selected = new Date();
     let month = new Date(selected.getFullYear(), selected.getMonth(), 1);
     let repository = "";
+    const GITHUB_TOKEN_KEY = "daiso-delivery-github-token-v1";
+
+    function getSavedGitHubToken() {
+        try {
+            const raw = localStorage.getItem(GITHUB_TOKEN_KEY);
+            const saved = raw ? JSON.parse(raw) : null;
+
+            if (typeof saved?.repo !== "string" ||
+                typeof saved?.token !== "string" || !saved.token.trim()) {
+                return null;
+            }
+
+            return saved;
+        } catch {
+            return null;
+        }
+    }
+
+    function sameGitHubRepo(a, b) {
+        return a.toLowerCase() === b.toLowerCase();
+    }
 
     const byId = id => document.getElementById(id);
     const tell = message => { status.textContent = message; };
@@ -300,6 +321,7 @@
     }
 
     function renderSettings(state) {
+        const savedGitHub = getSavedGitHubToken();
         main.innerHTML = `
             <section class="panel">
                 <h1>설정</h1>
@@ -343,12 +365,24 @@
                 <form id="sync-form" class="fields">
                     <label>저장소 (소유자/저장소)
                         <input name="repo" required placeholder="내계정/daiso-delivery"
-                            value="${html(repository)}">
+                            autocapitalize="none" spellcheck="false"
+                            value="${html(repository || savedGitHub?.repo)}">
                     </label>
                     <label>GitHub 토큰
-                        <input name="token" type="password" autocomplete="off" required>
+                        <input name="token" type="password" autocomplete="off"
+                            autocapitalize="none" spellcheck="false"
+                            placeholder="토큰을 붙여넣으세요">
                     </label>
-                    <div class="actions"><button type="submit">지금 동기화</button></div>
+                    <p id="github-token-state" class="hint" aria-live="polite"></p>
+                    <div class="actions">
+                        <button type="submit">지금 동기화</button>
+                        <button type="button" id="save-github-token" class="secondary">
+                            토큰 저장
+                        </button>
+                        <button type="button" id="delete-github-token" class="danger">
+                            저장된 토큰 삭제
+                        </button>
+                    </div>
                 </form>
             </section>`;
 
@@ -381,21 +415,93 @@
             });
         });
 
-        byId("sync-form").addEventListener("submit", event => {
+        const syncForm = byId("sync-form");
+        const repoInput = syncForm.elements.namedItem("repo");
+        const tokenInput = syncForm.elements.namedItem("token");
+        const tokenState = byId("github-token-state");
+        const deleteTokenButton = byId("delete-github-token");
+
+        function refreshTokenState() {
+            const saved = getSavedGitHubToken();
+            const repo = repoInput.value.trim();
+
+            deleteTokenButton.disabled = !saved;
+            tokenState.textContent = !saved
+                ? "이 브라우저에 저장된 토큰이 없습니다."
+                : sameGitHubRepo(saved.repo, repo)
+                    ? "이 저장소의 토큰이 이 브라우저에 저장되어 있습니다."
+                    : `저장된 토큰은 ${saved.repo}에만 사용됩니다.`;
+        }
+
+        repoInput.addEventListener("input", refreshTokenState);
+
+        byId("save-github-token").addEventListener("click", () => {
+            const repo = repoInput.value.trim();
+            const token = tokenInput.value.trim();
+
+            if (!/^[A-Za-z0-9-]+\/[A-Za-z0-9_.-]+$/.test(repo) ||
+                [".", ".."].includes(repo.split("/")[1])) {
+                tell("저장소 이름을 소유자/저장소 형식으로 입력해 주세요.");
+                repoInput.focus();
+                return;
+            }
+
+            if (!token) {
+                tell("저장할 GitHub 토큰을 붙여넣어 주세요.");
+                tokenInput.focus();
+                return;
+            }
+
+            try {
+                localStorage.setItem(GITHUB_TOKEN_KEY, JSON.stringify({ repo, token }));
+                repository = repo;
+                tokenInput.value = "";
+                refreshTokenState();
+                tell("토큰을 이 브라우저에 저장했습니다.");
+            } catch {
+                tell("토큰을 저장하지 못했습니다. 브라우저의 사이트 데이터 설정을 확인해 주세요.");
+            }
+        });
+
+        deleteTokenButton.addEventListener("click", () => {
+            try {
+                localStorage.removeItem(GITHUB_TOKEN_KEY);
+                tokenInput.value = "";
+                refreshTokenState();
+                tell("이 브라우저에 저장된 토큰을 삭제했습니다. 수입 기록은 그대로입니다.");
+            } catch {
+                tell("저장된 토큰을 삭제하지 못했습니다.");
+            }
+        });
+
+        syncForm.addEventListener("submit", event => {
             event.preventDefault();
-            const form = event.currentTarget;
-            const values = new FormData(form);
-            repository = String(values.get("repo")).trim();
-            const token = String(values.get("token")).trim();
-            form.elements.namedItem("token").value = "";
+
+            const repo = repoInput.value.trim();
+            const typedToken = tokenInput.value.trim();
+            const saved = getSavedGitHubToken();
+            const savedToken = saved && sameGitHubRepo(saved.repo, repo)
+                ? saved.token
+                : "";
+            const token = typedToken || savedToken;
+
+            if (!token) {
+                tell("이 저장소에 사용할 GitHub 토큰을 입력해 주세요.");
+                tokenInput.focus();
+                return;
+            }
+
+            repository = repo;
 
             busy(async () => {
                 tell("동기화 중입니다.");
-                await D.sync(repository, token);
+                await D.sync(repo, token);
                 render();
                 tell("비공개 저장소와 동기화했습니다.");
             });
         });
+
+        refreshTokenState();
     }
 
     for (const tab of tabs) {
