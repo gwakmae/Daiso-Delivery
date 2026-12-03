@@ -383,6 +383,7 @@
                             저장된 토큰 삭제
                         </button>
                     </div>
+                    <p id="github-sync-result" class="hint" role="status" aria-atomic="true"></p>
                 </form>
             </section>`;
 
@@ -477,6 +478,8 @@
         syncForm.addEventListener("submit", event => {
             event.preventDefault();
 
+            const result = byId("github-sync-result");
+            const button = syncForm.querySelector('button[type="submit"]');
             const repo = repoInput.value.trim();
             const typedToken = tokenInput.value.trim();
             const saved = getSavedGitHubToken();
@@ -486,18 +489,42 @@
             const token = typedToken || savedToken;
 
             if (!token) {
-                tell("이 저장소에 사용할 GitHub 토큰을 입력해 주세요.");
+                result.textContent = "이 저장소에 사용할 GitHub 토큰을 입력해 주세요.";
                 tokenInput.focus();
                 return;
             }
 
             repository = repo;
+            result.textContent = "동기화 중입니다…";
+            button.textContent = "동기화 중…";
+            button.disabled = true;
+            tell("");
 
             busy(async () => {
-                tell("동기화 중입니다.");
-                await D.sync(repo, token);
+                try {
+                    await D.sync(repo, token);
+                } catch (error) {
+                    result.textContent = `동기화 실패: ${error.message}`;
+                    return;
+                } finally {
+                    button.textContent = "지금 동기화";
+                    button.disabled = false;
+                }
+
                 render();
-                tell("비공개 저장소와 동기화했습니다.");
+                const newResult = byId("github-sync-result");
+                const stored = getSavedGitHubToken();
+                const hasMatchingToken = stored && sameGitHubRepo(stored.repo, repo) &&
+                    stored.token === token;
+
+                newResult.textContent = hasMatchingToken
+                    ? "동기화 완료. 저장된 토큰은 그대로 유지됩니다."
+                    : "동기화 완료. 이번에 사용한 토큰은 저장하지 않았습니다.";
+
+                const bounds = newResult.getBoundingClientRect();
+                if (bounds.top < 0 || bounds.bottom > window.innerHeight - 75) {
+                    newResult.scrollIntoView({ block: "center" });
+                }
             });
         });
 
