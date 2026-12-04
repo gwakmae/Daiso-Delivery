@@ -17,7 +17,7 @@
     let view = "day";
     let selected = new Date();
     let month = new Date(selected.getFullYear(), selected.getMonth(), 1);
-    let repository = "";
+    let repository = D.pagesRepo();
     const GITHUB_TOKEN_KEY = "daiso-delivery-github-token-v1";
 
     function getSavedGitHubToken() {
@@ -360,9 +360,9 @@
             </section>
             <section class="panel">
                 <h2>GitHub 수동 동기화 (선택)</h2>
-                <p class="hint">동기화하지 않아도 기록은 이 브라우저에 저장됩니다.
-                    다이소+배달 일지용 저장소를 지정하세요. 공개 저장소를 사용하면
-                    수입·근무 기록과 메모가 공개됩니다.</p>
+                <p class="hint">GitHub Pages에 올라간 기록은 앱을 열 때 토큰 없이 불러옵니다.
+                    새 입력은 먼저 이 브라우저에 저장되며, GitHub에 올릴 때만 토큰이 필요합니다.
+                    공개 저장소의 기록과 메모는 누구나 볼 수 있습니다.</p>
                 <form id="sync-form" class="fields">
                     <label>저장소 (소유자/저장소)
                         <input name="repo" required placeholder="내계정/daiso-delivery"
@@ -519,8 +519,8 @@
                     stored.token === token;
 
                 newResult.textContent = hasMatchingToken
-                    ? "동기화 완료. 저장된 토큰은 그대로 유지됩니다."
-                    : "동기화 완료. 이번에 사용한 토큰은 저장하지 않았습니다.";
+                    ? "동기화 완료. 다른 기기에서는 Pages 배포가 반영된 뒤 새로고침하세요."
+                    : "동기화 완료. 이번에 사용한 토큰은 저장하지 않았습니다. 다른 기기에서는 Pages 배포가 반영된 뒤 새로고침하세요.";
 
                 const bounds = newResult.getBoundingClientRect();
                 if (bounds.top < 0 || bounds.bottom > window.innerHeight - 75) {
@@ -541,11 +541,30 @@
         });
     }
 
-    try {
-        render();
-    } catch (error) {
-        main.textContent = "기록을 읽지 못했습니다. 덮어쓰기를 막기 위해 앱을 중지했습니다.";
+    async function init() {
         for (const tab of tabs) tab.disabled = true;
-        tell(error.message);
+
+        let loadMessage = "";
+
+        try {
+            const loaded = await D.loadPublished();
+
+            if (loaded === "missing") {
+                loadMessage = "아직 공개된 기록 파일이 없습니다. 이 브라우저에 저장된 기록을 표시합니다.";
+            }
+        } catch {
+            loadMessage = "공개 기록을 불러오지 못했습니다. 이 브라우저에 저장된 기록을 표시합니다.";
+        }
+
+        try {
+            render();
+            for (const tab of tabs) tab.disabled = false;
+            if (loadMessage) tell(loadMessage);
+        } catch (error) {
+            main.textContent = "기록을 읽지 못했습니다. 덮어쓰기를 막기 위해 앱을 중지했습니다.";
+            tell(error.message);
+        }
     }
+
+    init();
 })();

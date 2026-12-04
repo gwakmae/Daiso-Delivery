@@ -3,6 +3,7 @@
 const LedgerData = (() => {
     const C = LedgerCalc;
     const STORAGE_KEY = "daiso-delivery-v1";
+    let publishedState = null;
     const FIELDS = ["baemin", "coupang", "fuel", "repair", "other"];
     const own = (value, key) => Object.hasOwn(value, key);
     const object = value => value !== null && typeof value === "object" && !Array.isArray(value);
@@ -107,7 +108,42 @@ const LedgerData = (() => {
         write(current);
     }
 
-    const get = () => read().state;
+    function pagesRepo() {
+        const match = /^([^.]+)\.github\.io$/i.exec(location.hostname);
+        if (!match) return "";
+
+        const project = location.pathname.split("/").filter(Boolean)[0];
+        const repo = project && !/^index\.html$/i.test(project)
+            ? project
+            : `${match[1]}.github.io`;
+
+        return `${match[1]}/${repo}`;
+    }
+
+    async function loadPublished() {
+        if (!pagesRepo()) return "skipped";
+
+        const url = new URL("data/entries.json", document.baseURI);
+        url.searchParams.set("ts", String(Date.now()));
+
+        const response = await fetch(url, {
+            cache: "no-store",
+            signal: AbortSignal.timeout(7000)
+        });
+
+        if (response.status === 404) return "missing";
+        if (!response.ok) throw new Error(`공개 기록 읽기 실패 (HTTP ${response.status})`);
+
+        publishedState = normalize(await response.json());
+        return "loaded";
+    }
+
+    function get() {
+        const current = read();
+        if (!publishedState) return current.state;
+
+        return apply(structuredClone(publishedState), current.pending);
+    }
 
     function saveDelivery(day, entry) {
         if (!C.validKey(day)) throw new Error("배달 날짜를 확인해 주세요.");
@@ -213,6 +249,11 @@ const LedgerData = (() => {
         if (meta.full_name.toLowerCase() === "gwakmae/deliverywrite") {
             throw new Error("기존 DeliveryWrite는 가져오기 전용입니다. 새 다이소+배달 일지 저장소를 입력해 주세요.");
         }
+
+        const siteRepo = pagesRepo();
+        if (siteRepo && siteRepo.toLowerCase() !== meta.full_name.toLowerCase()) {
+            throw new Error(`이 사이트에서 기록을 읽는 저장소와 같아야 합니다. ${siteRepo}를 입력해 주세요.`);
+        }
         if (current.repoId !== null && current.repoId !== meta.id) {
             throw new Error("이 브라우저의 기록은 이미 다른 저장소에 연결되어 있습니다.");
         }
@@ -264,9 +305,11 @@ const LedgerData = (() => {
 
         checkSnapshot();
         write({ state: merged, pending: emptyEdits(), repoId: meta.id });
+        if (siteRepo) publishedState = merged;
     }
 
     return Object.freeze({
-        get, cleanEntry, saveDelivery, saveStart, saveHours, saveTax, importBackup, sync
+        get, cleanEntry, saveDelivery, saveStart, saveHours, saveTax, importBackup, sync,
+        pagesRepo, loadPublished
     });
 })();
