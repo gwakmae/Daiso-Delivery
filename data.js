@@ -206,8 +206,12 @@ const LedgerData = (() => {
         if (!metaResponse.ok) throw new Error(`저장소 확인 실패 (HTTP ${metaResponse.status}).`);
 
         const meta = await metaResponse.json();
-        if (meta.private !== true || !Number.isInteger(meta.id)) {
-            throw new Error("수입 기록은 비공개 저장소에만 동기화할 수 있습니다.");
+        if (!Number.isInteger(meta.id) || typeof meta.full_name !== "string") {
+            throw new Error("GitHub 저장소 정보를 확인할 수 없습니다.");
+        }
+
+        if (meta.full_name.toLowerCase() === "gwakmae/deliverywrite") {
+            throw new Error("기존 DeliveryWrite는 가져오기 전용입니다. 새 다이소+배달 일지 저장소를 입력해 주세요.");
         }
         if (current.repoId !== null && current.repoId !== meta.id) {
             throw new Error("이 브라우저의 기록은 이미 다른 저장소에 연결되어 있습니다.");

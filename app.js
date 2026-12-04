@@ -361,7 +361,8 @@
             <section class="panel">
                 <h2>GitHub 수동 동기화 (선택)</h2>
                 <p class="hint">동기화하지 않아도 기록은 이 브라우저에 저장됩니다.
-                    동기화할 때는 새 비공개 저장소만 사용하세요.</p>
+                    다이소+배달 일지용 저장소를 지정하세요. 공개 저장소를 사용하면
+                    수입·근무 기록과 메모가 공개됩니다.</p>
                 <form id="sync-form" class="fields">
                     <label>저장소 (소유자/저장소)
                         <input name="repo" required placeholder="내계정/daiso-delivery"
