@@ -196,10 +196,14 @@
         byId("today").addEventListener("click", () => move(new Date()));
         form.addEventListener("input", preview);
 
-        form.addEventListener("submit", event => {
+        form.addEventListener("submit", async event => {
             event.preventDefault();
+
+            let cleaned;
+
             try {
-                const cleaned = D.cleanEntry(readForm());
+                cleaned = D.cleanEntry(readForm());
+
                 if (!cleaned) {
                     tell(entry
                         ? "기록을 비우려면 ‘배달 기록 삭제’를 눌러 주세요."
@@ -207,12 +211,39 @@
                     return;
                 }
 
+                // GitHub 동기화와 무관하게 우선 현재 브라우저에 저장합니다.
                 D.saveDelivery(key, cleaned);
-                render();
-                tell("배달 기록을 저장했습니다.");
             } catch (error) {
                 tell(error.message);
+                return;
             }
+
+            // 자동 동기화에는 이 브라우저에 저장된 토큰만 사용합니다.
+            const saved = getSavedGitHubToken();
+            const repo = repository || saved?.repo || "";
+            const token = saved && sameGitHubRepo(saved.repo, repo)
+                ? saved.token
+                : "";
+
+            if (!repo || !token) {
+                render();
+                tell("배달 기록을 이 브라우저에 저장했습니다. GitHub에도 올리려면 설정에서 저장소와 토큰을 저장한 뒤 ‘지금 동기화’를 눌러 주세요.");
+                return;
+            }
+
+            tell("배달 기록을 저장했습니다. GitHub에 동기화하는 중입니다…");
+
+            await busy(async () => {
+                try {
+                    await D.sync(repo, token);
+                    render();
+                    tell("배달 기록을 저장하고 GitHub에 동기화했습니다. 다른 기기에서는 Pages 배포가 반영된 뒤 새로고침해 주세요.");
+                } catch (error) {
+                    // 동기화에 실패해도 로컬 기록과 동기화 대기 변경 사항은 유지됩니다.
+                    render();
+                    tell(`배달 기록은 이 브라우저에 저장했지만 GitHub 동기화에 실패했습니다: ${error.message} 설정의 ‘지금 동기화’로 다시 시도해 주세요.`);
+                }
+            });
         });
 
         byId("delete-delivery")?.addEventListener("click", () => {
